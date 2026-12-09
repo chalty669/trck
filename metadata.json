@@ -1,0 +1,6 @@
+{
+  "name": "Equipment Tracker",
+  "description": "Local store equipment check-in and check-out tracker with QR code and associate badge barcode scanning, 12-hour overdue alerts, permanent reservations, and standalone HTML export.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

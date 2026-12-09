@@ -1,0 +1,1296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Equipment Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@0.474.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root { --blue:#0053e2; --spark:#ffc220; --green:#2a8703; --red:#ea1100; }
+    .bg-wblue   { background-color:#0053e2; }
+    .text-wblue { color:#0053e2; }
+    .border-wblue { border-color:#0053e2; }
+    .bg-spark   { background-color:#ffc220; }
+
+    /* Lucide icon default sizing */
+    [data-lucide] { display:inline-block; vertical-align:middle; flex-shrink:0; }
+
+    /* Scanner */
+    #reader,#admin-reader,#assoc-badge-reader { width:100%; max-width:420px; margin:0 auto; }
+    #reader video,#admin-reader video,#assoc-badge-reader video { border-radius:10px; width:100% !important; }
+    #reader img,#admin-reader img,#assoc-badge-reader img { display:none !important; }
+    #reader__camera_selection,#admin-reader__camera_selection { max-width:100%; font-size:12px; }
+
+    /* Nav tabs */
+    .nav-tab { color:#6b7280; border-bottom:2px solid transparent; transition:color .15s, border-color .15s; padding-bottom:1px; }
+    .nav-tab.active { color:#0053e2; border-bottom:2px solid #0053e2; }
+    .nav-tab:hover:not(.active) { color:#374151; }
+
+    /* Status pills */
+    .badge-available  { background:#dcfce7; color:#166534; }
+    .badge-checkedout { background:#dbeafe; color:#1e40af; }
+    .badge-missing    { background:#fee2e2; color:#991b1b; }
+    .badge-assigned   { background:#ede9fe; color:#5b21b6; }
+
+    /* Step dots */
+    .step-dot { width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700; }
+    .step-active   { background:#0053e2;color:#fff; }
+    .step-done     { background:#166534;color:#fff; }
+    .step-inactive { background:#e5e7eb;color:#9ca3af; }
+
+    /* Filter buttons */
+    .filter-btn { transition:all .15s; }
+    .filter-btn.on { background:#0053e2;color:#fff;border-color:#0053e2; }
+    .filter-btn:not(.on) { background:#fff;color:#374151;border-color:#d1d5db; }
+    .filter-btn:not(.on):hover { border-color:#9ca3af; }
+
+    /* Action cards hover */
+    .action-card { transition:transform .12s, box-shadow .12s; }
+    .action-card:active { transform:scale(.97); }
+
+    /* 12h alert pulse */
+    @keyframes pulse-red { 0%,100%{opacity:1}50%{opacity:.6} }
+    .alert-pulse { animation:pulse-red 2s infinite; }
+
+    /* Toast */
+    #toast { transition:opacity .25s; }
+    #toast.hidden { opacity:0; pointer-events:none; }
+
+    /* Scan flash overlay */
+    #scan-flash { transition: opacity 0.12s ease-in; }
+    #scan-flash.flash-out { transition: opacity 0.55s ease-out; }
+
+    /* Cap camera height on mobile so action buttons stay visible */
+    /* NOTE: handled via aspectRatio in SCANNER_CFG — no CSS clamping needed */
+
+    /* Subtle scrollbar */
+    .overflow-y-auto::-webkit-scrollbar { width:4px; }
+    .overflow-y-auto::-webkit-scrollbar-track { background:transparent; }
+    .overflow-y-auto::-webkit-scrollbar-thumb { background:#d1d5db; border-radius:2px; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans text-gray-800">
+
+<!-- ═══════════════════════════════════════════════════
+     HEADER
+═══════════════════════════════════════════════════ -->
+<header class="bg-wblue text-white sticky top-0 z-50 shadow-lg">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <span class="bg-white/15 rounded-xl w-9 h-9 flex items-center justify-center"><i data-lucide="package" class="w-5 h-5"></i></span>
+      <div>
+        <h1 class="font-semibold text-base leading-tight tracking-tight">Equipment Tracker</h1>
+        <p class="text-blue-200 text-xs">Store operations · Local mode</p>
+      </div>
+    </div>
+    <span class="text-xs text-blue-200 tabular-nums" id="header-clock"></span>
+  </div>
+
+  <!-- Tabs -->
+  <div class="bg-white border-b border-gray-200">
+    <div class="max-w-7xl mx-auto px-4 flex">
+      <button onclick="app.navigate('scan')"      id="tab-scan"      class="nav-tab active px-4 py-3 text-sm font-semibold flex items-center gap-2"><i data-lucide="scan-line" class="w-4 h-4"></i>Scan</button>
+      <button onclick="app.navigate('dashboard')" id="tab-dashboard" class="nav-tab px-4 py-3 text-sm font-semibold flex items-center gap-2"><i data-lucide="bar-chart-3" class="w-4 h-4"></i>Dashboard</button>
+      <button onclick="app.navigate('admin')"     id="tab-admin"     class="nav-tab px-4 py-3 text-sm font-semibold flex items-center gap-2"><i data-lucide="settings-2" class="w-4 h-4"></i>Admin</button>
+    </div>
+  </div>
+</header>
+
+<!-- ═══════════════════════════════════════════════════
+     VIEW: SCAN (mobile-first check-in / check-out)
+═══════════════════════════════════════════════════ -->
+<div id="view-scan" class="max-w-lg mx-auto px-4 py-3 sm:py-6">
+
+  <!-- Action Selector -->
+  <div id="scan-action-select">
+    <h2 class="text-xl font-bold text-center mb-1">What do you need?</h2>
+    <p class="text-sm text-gray-500 text-center mb-5">Tap an action to begin scanning.</p>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+      <button onclick="app.startCheckout()"
+        class="bg-wblue text-white rounded-2xl p-5 text-center shadow-md active:scale-95 transition-transform">
+        <div class="mx-auto mb-3 bg-white/15 rounded-2xl w-14 h-14 flex items-center justify-center"><i data-lucide="log-out" class="w-8 h-8"></i></div>
+        <div class="text-xl font-bold">Check Out</div>
+        <div class="text-blue-200 text-sm mt-1">Assign to associate</div>
+      </button>
+      <button onclick="app.startCheckin()"
+        class="bg-green-600 text-white rounded-2xl p-5 text-center shadow-md active:scale-95 transition-transform">
+        <div class="mx-auto mb-3 bg-white/15 rounded-2xl w-14 h-14 flex items-center justify-center"><i data-lucide="log-in" class="w-8 h-8"></i></div>
+        <div class="text-xl font-bold">Check In</div>
+        <div class="text-green-100 text-sm mt-1">Return devices</div>
+      </button>
+    </div>
+    <button onclick="app.startManualCheckin()"
+      class="w-full border-2 border-dashed border-gray-300 rounded-xl p-3 text-gray-500 text-sm font-medium hover:border-blue-400 hover:text-wblue transition-colors">
+      <span class="inline-flex items-center justify-center gap-2"><i data-lucide="list-checks" class="w-4 h-4"></i>Manual Check-In</span>
+    </button>
+  </div>
+
+  <!-- Scan Flow Panel (hidden until action chosen) -->
+  <div id="scan-flow" class="hidden">
+
+    <!-- Step indicator -->
+    <div id="step-indicator" class="flex items-center justify-center mb-2 sm:mb-5 gap-2"></div>
+
+    <!-- Status message -->
+    <div id="scan-status" class="text-center mb-2 sm:mb-4 p-2 sm:p-3 rounded-xl border bg-blue-50 border-blue-200">
+      <p id="scan-status-text" class="font-semibold text-sm text-wblue">Ready</p>
+    </div>
+
+    <!-- Camera feed -->
+    <div id="reader" class="mb-2 sm:mb-3 hidden rounded-xl overflow-hidden shadow-lg border-2 border-blue-200"></div>
+
+    <!-- Running check-in tally (camera + manual share this) -->
+    <div id="checkin-tally" class="hidden bg-white rounded-2xl shadow-md p-4 mb-3 border border-gray-200">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="font-semibold text-gray-800 text-sm flex items-center gap-2"><i data-lucide="clipboard-list" class="w-4 h-4 text-wblue"></i>Check-In List</h3>
+        <span id="tally-count" class="text-xs bg-blue-100 text-wblue font-bold px-2 py-0.5 rounded-full">0 devices</span>
+      </div>
+      <div id="tally-list" class="space-y-1.5 max-h-36 overflow-y-auto mb-3"></div>
+      <button onclick="app.confirmCheckin()" id="tally-confirm-btn"
+        class="w-full bg-green-600 text-white rounded-xl py-3 font-bold text-sm active:scale-95 transition-transform">
+        Check In All (0)
+      </button>
+    </div>
+
+    <!-- Checkout confirm panel (checkout only) -->
+    <div id="confirm-panel" class="hidden bg-white rounded-2xl shadow-md p-5 mb-4 border border-gray-200">
+      <h3 class="font-bold text-gray-800 mb-4 text-base" id="confirm-title">Confirm</h3>
+      <div id="confirm-details" class="space-y-2 mb-5 text-sm"></div>
+      <div class="flex gap-2">
+        <button onclick="app.confirmAction()"
+          class="flex-1 bg-wblue text-white rounded-xl py-3 font-bold text-sm active:scale-95 transition-transform">
+          <span class="inline-flex items-center justify-center gap-2"><i data-lucide="check" class="w-4 h-4"></i>Confirm</span>
+        </button>
+        <button onclick="app.cancelScan()"
+          class="flex-1 bg-gray-100 text-gray-700 rounded-xl py-3 font-bold text-sm">
+          <span class="inline-flex items-center justify-center gap-2"><i data-lucide="x" class="w-4 h-4"></i>Cancel</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Manual check-in: tappable device list, no text input -->
+    <div id="manual-panel" class="hidden bg-white rounded-2xl shadow-md p-4 mb-3 border border-gray-200">
+      <h3 class="font-bold text-gray-800 mb-1">Select Devices to Check In</h3>
+      <p class="text-xs text-gray-500 mb-3">Tap a device to add it to the list above.</p>
+      <div id="manual-device-list" class="space-y-2 max-h-60 overflow-y-auto"></div>
+    </div>
+
+    <button onclick="app.cancelScan()" class="w-full text-gray-400 text-sm py-2 hover:text-gray-600 inline-flex items-center justify-center gap-2"><i data-lucide="arrow-left" class="w-4 h-4"></i>Back</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     VIEW: DASHBOARD (manager live view)
+═══════════════════════════════════════════════════ -->
+<div id="view-dashboard" class="hidden max-w-7xl mx-auto px-4 py-6">
+
+  <!-- Stats Cards -->
+  <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-5" id="stats-cards"></div>
+
+  <!-- 12-Hour Alert Banner -->
+  <div id="alerts-banner" class="hidden mb-5 bg-red-50 border-2 border-red-400 rounded-2xl p-4 alert-pulse">
+    <div class="flex items-center gap-2 mb-2">
+      <i data-lucide="triangle-alert" class="w-5 h-5 text-red-700"></i>
+      <span class="font-semibold text-red-700 text-sm">Overdue devices · Checked out &gt;12 hours</span>
+    </div>
+    <ul id="alerts-list" class="text-sm text-red-600 space-y-1 list-disc list-inside"></ul>
+  </div>
+
+  <!-- Filter Bar -->
+  <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-3 mb-4 flex flex-wrap gap-2 items-center">
+    <span class="text-xs font-bold text-gray-500 uppercase mr-1">Status:</span>
+    <button onclick="app.setFilter('all')"         id="filter-all"        class="filter-btn on px-3 py-1 rounded-full text-xs font-bold border">All</button>
+    <button onclick="app.setFilter('Available')"   id="filter-Available"  class="filter-btn px-3 py-1 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5"><i data-lucide="circle-check" class="w-3.5 h-3.5"></i>Available</button>
+    <button onclick="app.setFilter('CheckedOut')"  id="filter-CheckedOut" class="filter-btn px-3 py-1 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5"><i data-lucide="log-out" class="w-3.5 h-3.5"></i>Out</button>
+    <button onclick="app.setFilter('Assigned')"    id="filter-Assigned"   class="filter-btn px-3 py-1 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5"><i data-lucide="pin" class="w-3.5 h-3.5"></i>Coach</button>
+    <button onclick="app.setFilter('Missing')"     id="filter-Missing"    class="filter-btn px-3 py-1 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5"><i data-lucide="triangle-alert" class="w-3.5 h-3.5"></i>Missing</button>
+    <div class="ml-auto flex gap-2 items-center">
+      <select id="dash-cat-filter" onchange="app.renderDashboard()"
+        class="text-xs border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:border-blue-500 bg-white">
+        <option value="all">All Types</option>
+        <option value="Walkie">Walkies</option>
+        <option value="Handheld">Handhelds</option>
+        <option value="Printer">Printers</option>
+      </select>
+      <button onclick="app.renderDashboard()"
+        class="text-xs bg-blue-50 text-wblue border border-blue-200 rounded-lg px-2 py-1.5 font-medium hover:bg-blue-100">
+        <span class="inline-flex items-center gap-1.5"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>Refresh</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Equipment Table -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-gray-50 border-b border-gray-200">
+          <tr>
+            <th class="text-left px-4 py-3 font-semibold text-gray-500 text-xs uppercase">Device</th>
+            <th class="text-left px-4 py-3 font-semibold text-gray-500 text-xs uppercase hidden sm:table-cell">Type</th>
+            <th class="text-left px-4 py-3 font-semibold text-gray-500 text-xs uppercase">Status</th>
+            <th class="text-left px-4 py-3 font-semibold text-gray-500 text-xs uppercase hidden md:table-cell">Assigned To</th>
+            <th class="text-left px-4 py-3 font-semibold text-gray-500 text-xs uppercase hidden md:table-cell">Duration</th>
+            <th class="text-center px-4 py-3 font-semibold text-gray-500 text-xs uppercase"><span class="sr-only">Alerts</span></th>
+          </tr>
+        </thead>
+        <tbody id="dash-table-body">
+          <tr><td colspan="6" class="text-center py-10 text-gray-400">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="px-4 py-2 border-t border-gray-100 bg-gray-50 text-xs text-gray-400 flex justify-between" id="dash-footer">
+      <span>Auto-refreshes every 30s</span><span id="dash-last-updated"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     VIEW: ADMIN (inventory management)
+═══════════════════════════════════════════════════ -->
+<div id="view-admin" class="hidden max-w-5xl mx-auto px-4 py-6">
+  <!-- Equipment + Inventory row -->
+  <div class="grid md:grid-cols-2 gap-6">
+
+    <!-- Add Equipment -->
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+      <h2 class="font-bold text-gray-800 mb-4 flex items-center gap-2 text-base">
+        <span class="bg-blue-100 text-wblue rounded-lg w-7 h-7 flex items-center justify-center"><i data-lucide="plus" class="w-4 h-4"></i></span>
+        Add Equipment
+      </h2>
+      <div class="space-y-4">
+        <div>
+          <label class="text-xs font-bold text-gray-500 uppercase block mb-1">Device Name</label>
+          <input id="add-name" type="text" placeholder="e.g. Walkie Talkie #5"
+            class="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-gray-500 uppercase block mb-1">Category</label>
+          <select id="add-category"
+            class="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500 bg-white">
+            <option value="Walkie">Walkie Talkie</option>
+            <option value="Handheld">Handheld</option>
+            <option value="Printer">Printer</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-gray-500 uppercase block mb-1">QR Code Value</label>
+          <div class="flex gap-2">
+            <input id="add-qr" type="text" placeholder="e.g. EQ-WT-005"
+              class="flex-1 border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500" />
+            <button onclick="app.toggleAdminScanner()" title="Scan QR with camera"
+              class="bg-gray-100 border border-gray-300 rounded-xl px-3 py-2.5 text-sm hover:bg-blue-50 hover:border-blue-300 transition-colors">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p class="text-xs text-gray-400 mt-1">Must match the QR sticker exactly.</p>
+        </div>
+
+        <!-- Inline scanner for admin QR capture -->
+        <div id="admin-reader" class="hidden rounded-xl overflow-hidden border-2 border-blue-200"></div>
+
+        <button onclick="app.addEquipment()"
+          class="w-full bg-wblue text-white rounded-xl py-3 font-bold text-sm active:scale-95 transition-transform">
+          Add to Inventory
+        </button>
+      </div>
+    </div>
+
+    <!-- Equipment List -->
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-bold text-gray-800 text-base flex items-center gap-2">
+          <span class="bg-blue-100 text-wblue rounded-lg w-7 h-7 flex items-center justify-center"><i data-lucide="clipboard-list" class="w-4 h-4"></i></span>
+          Inventory
+        </h2>
+        <select id="admin-cat-filter" onchange="app.renderAdmin()"
+          class="text-xs border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none bg-white">
+          <option value="all">All Types</option>
+          <option value="Walkie">Walkies</option>
+          <option value="Handheld">Handhelds</option>
+          <option value="Printer">Printers</option>
+        </select>
+      </div>
+      <div id="admin-eq-list" class="space-y-2 max-h-[420px] overflow-y-auto"></div>
+      <p class="text-xs text-gray-400 mt-3" id="admin-count"></p>
+    </div>
+  </div>
+
+  <!-- ── Associates Management ────────────────────────── -->
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-5 mt-6">
+    <h2 class="font-bold text-gray-800 text-base flex items-center gap-2 mb-5">
+      <span class="bg-spark rounded-lg w-7 h-7 flex items-center justify-center"><i data-lucide="badge" class="w-4 h-4"></i></span>
+      Associate Registry
+      <span class="ml-2 text-xs font-normal text-gray-400">Link a name to a badge barcode</span>
+    </h2>
+    <div class="grid md:grid-cols-2 gap-6">
+
+      <!-- Add associate form -->
+      <div class="space-y-4">
+        <h3 class="text-sm font-bold text-gray-600">Add Associate</h3>
+        <div>
+          <label class="text-xs font-bold text-gray-500 uppercase block mb-1">Full Name</label>
+          <input id="assoc-name" type="text" placeholder="e.g. Jane Smith"
+            class="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500" />
+        </div>
+        <div>
+          <label class="text-xs font-bold text-gray-500 uppercase block mb-1">Badge Barcode</label>
+          <div class="flex gap-2">
+            <input id="assoc-badge" type="text" placeholder="Scan or type badge ID"
+              class="flex-1 border border-gray-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500" />
+            <button onclick="app.toggleAssocScanner()" title="Scan badge with camera"
+              class="bg-gray-100 border border-gray-300 rounded-xl px-3 py-2.5 text-sm hover:bg-blue-50 hover:border-blue-300 transition-colors">
+              <i data-lucide="camera" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p class="text-xs text-gray-400 mt-1">Must match what the associate's badge scans as.</p>
+        </div>
+        <div id="assoc-badge-reader" class="hidden rounded-xl overflow-hidden border-2 border-spark"></div>
+        <p id="assoc-scanner-hint" class="hidden text-xs text-center text-yellow-700 bg-yellow-50 border border-yellow-200 rounded-lg px-3 py-2">
+          <span class="inline-flex items-center justify-center gap-1.5"><i data-lucide="scan-line" class="w-3.5 h-3.5"></i>Hold the badge <strong>horizontally</strong>, centred in the window — UPC-A barcodes are wide.</span>
+        </p>
+        <button onclick="app.addAssociate()"
+          class="w-full bg-spark text-gray-900 rounded-xl py-3 font-bold text-sm active:scale-95 transition-transform">
+          Add Associate
+        </button>
+      </div>
+
+      <!-- Associate list -->
+      <div>
+        <h3 class="text-sm font-bold text-gray-600 mb-3">Registered Associates</h3>
+        <div id="assoc-list" class="space-y-2 max-h-72 overflow-y-auto"></div>
+        <p class="text-xs text-gray-400 mt-3" id="assoc-count"></p>
+        <p class="text-xs text-gray-400 mt-1 flex items-start gap-1.5"><i data-lucide="info" class="w-3.5 h-3.5 mt-0.5"></i><span>Devices are only linked to an associate while checked out. Check-in releases them back to the pool.</span></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Scan Flash Overlay ────────────────────────────────────────────── -->
+<div id="scan-flash"
+  class="fixed inset-0 z-40 pointer-events-none flex flex-col items-center justify-center gap-4 opacity-0">
+  <div class="bg-white/25 rounded-full w-24 h-24 flex items-center justify-center">
+    <i id="scan-flash-icon" data-lucide="check-circle-2" class="w-14 h-14 text-white"></i>
+  </div>
+  <div id="scan-flash-name" class="text-white font-bold text-2xl text-center px-8 drop-shadow-lg leading-tight"></div>
+  <div id="scan-flash-sub"  class="text-white/80 text-sm font-medium"></div>
+</div>
+
+<!-- ── Unrecognised Badge Modal ─────────────────────────────────────────── -->
+<div id="badge-reg-modal"
+  class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
+  style="background:rgba(0,0,0,0.45)">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 flex flex-col gap-4">
+    <div class="flex items-center gap-3">
+      <span class="bg-spark rounded-xl w-10 h-10 flex items-center justify-center flex-shrink-0">
+        <i data-lucide="user-round-plus" class="w-5 h-5 text-gray-800"></i>
+      </span>
+      <div>
+        <h2 class="font-bold text-gray-800 text-base leading-tight">Unknown badge</h2>
+        <p class="text-xs text-gray-400 mt-0.5">Enter a name to register this associate, or skip to track by badge ID only.</p>
+      </div>
+    </div>
+    <input id="badge-reg-name"
+      type="text"
+      placeholder="Associate name"
+      autocomplete="off"
+      class="border border-gray-300 rounded-xl px-4 py-2.5 text-sm w-full focus:outline-none focus:border-wblue"
+      onkeydown="if(event.key==='Enter') app._confirmBadgeReg()" />
+    <div class="flex gap-2">
+      <button onclick="app._confirmBadgeReg()"
+        class="flex-1 bg-wblue text-white rounded-xl py-2.5 text-sm font-semibold hover:bg-blue-700 active:bg-blue-800 transition-colors">
+        Add &amp; Continue
+      </button>
+      <button onclick="app._skipBadgeReg()"
+        class="px-4 bg-gray-100 border border-gray-300 text-gray-600 rounded-xl py-2.5 text-sm font-semibold hover:bg-gray-200 transition-colors">
+        Skip
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Notification -->
+<div id="toast"
+  class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl text-white font-semibold text-sm max-w-xs text-center pointer-events-none">
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     SCRIPTS
+═══════════════════════════════════════════════════ -->
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+'use strict';
+
+// ─────────────────────────────────────────────────────────────
+// CONSTANTS
+// ─────────────────────────────────────────────────────────────
+const STORAGE_KEY  = 'wmt_eq_tracker_v1';
+const ASSOC_KEY    = 'wmt_eq_assoc_v1';
+const ALERT_HOURS  = 12;
+const CATEGORY_ICON = { Walkie:'radio', Handheld:'smartphone', Printer:'printer' };
+const SCAN_FORMATS = () => [
+  Html5QrcodeSupportedFormats.QR_CODE,
+  Html5QrcodeSupportedFormats.CODE_128,
+  Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.UPC_A,
+];
+const SCANNER_CFG = () => ({
+  fps: 15,
+  qrbox: (w, h) => { const s = Math.floor(Math.min(w, h) * 0.72); return { width: s, height: s }; },
+  aspectRatio: 1.6,
+  formatsToSupport: SCAN_FORMATS(),
+});
+// UPC-A barcodes are wide & short — use a landscape box + native BarcodeDetector
+const BARCODE_CFG = () => ({
+  fps: 25,
+  qrbox: (w, h) => ({ width: Math.floor(Math.min(w, h) * 0.9), height: Math.floor(Math.min(w, h) * 0.3) }),
+  aspectRatio: 1.7,
+  formatsToSupport: [Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E,
+                     Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.EAN_13],
+  experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+});
+const SEED_DATA = () => [
+  mk('Walkie Talkie #1', 'Walkie',   'EQ-WT-001'),
+  mk('Walkie Talkie #2', 'Walkie',   'EQ-WT-002'),
+  mk('Walkie Talkie #3', 'Walkie',   'EQ-WT-003'),
+  mk('Walkie Talkie #4', 'Walkie',   'EQ-WT-004'),
+  mk('Handheld #1',      'Handheld', 'EQ-HH-001'),
+  mk('Handheld #2',      'Handheld', 'EQ-HH-002'),
+  mk('Handheld #3',      'Handheld', 'EQ-HH-003'),
+  mk('Label Printer #1', 'Printer',  'EQ-PR-001'),
+  mk('Label Printer #2', 'Printer',  'EQ-PR-002'),
+];
+
+// ─────────────────────────────────────────────────────────────
+// UTILITIES
+// ─────────────────────────────────────────────────────────────
+function uid()  { return Date.now().toString(36) + Math.random().toString(36).slice(2); }
+function mk(name, category, qrCode) {
+  return { id:uid(), name, category, qrCode, status:'Available',
+           checkedOutTo:null, checkedOutAt:null, addedAt:Date.now() };
+}
+function isOverdue(ts) { return ts && (Date.now() - ts) > ALERT_HOURS * 3_600_000; }
+function fmtDuration(ms) {
+  if (!ms) return '—';
+  const m = Math.floor(ms / 60000), h = Math.floor(m / 60);
+  return h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
+}
+function icon(name, cls = 'w-4 h-4') {
+  return `<i data-lucide="${name}" class="${cls}" aria-hidden="true"></i>`;
+}
+function renderIcons() {
+  if (window.lucide) requestAnimationFrame(() => lucide.createIcons());
+}
+function catIcon(cat, cls = 'w-5 h-5') {
+  return icon(CATEGORY_ICON[cat] || 'package', cls);
+}
+function resolveName(badgeCode) {
+  if (!badgeCode) return '—';
+  const assoc = dbAssoc.findByCode(badgeCode);
+  return assoc ? assoc.name : badgeCode;
+}
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─────────────────────────────────────────────────────────────
+// ASSOCIATE DATABASE  (localStorage)
+// ─────────────────────────────────────────────────────────────
+const dbAssoc = {
+  load()     { try { return JSON.parse(localStorage.getItem(ASSOC_KEY)) || []; } catch { return []; } },
+  save(data) { localStorage.setItem(ASSOC_KEY, JSON.stringify(data)); },
+  findByCode(code) {
+    return this.load().find(a => a.badgeCode.trim().toLowerCase() === (code || '').trim().toLowerCase());
+  },
+  add(item)  { const d = this.load(); d.push(item); this.save(d); },
+  remove(id) { this.save(this.load().filter(a => a.id !== id)); },
+};
+
+// ─────────────────────────────────────────────────────────────
+// EQUIPMENT DATABASE  (localStorage)
+// ─────────────────────────────────────────────────────────────
+const db = {
+  load() {
+    try   { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || this._seed(); }
+    catch { return this._seed(); }
+  },
+  _seed() {
+    const d = SEED_DATA();
+    this.save(d);
+    return d;
+  },
+  save(data)      { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); },
+  findByQR(qr)    { return this.load().find(e => e.qrCode.trim().toLowerCase() === qr.trim().toLowerCase()); },
+  findById(id)    { return this.load().find(e => e.id === id); },
+  checkout(id, associate) {
+    const data = this.load();
+    const eq = data.find(e => e.id === id);
+    if (!eq) return false;
+    Object.assign(eq, { status:'CheckedOut', checkedOutTo:associate, checkedOutAt:Date.now() });
+    this.save(data); return true;
+  },
+  checkin(id) {
+    const data = this.load();
+    const eq = data.find(e => e.id === id);
+    if (!eq) return false;
+    Object.assign(eq, { status:'Available', checkedOutTo:null, checkedOutAt:null });
+    this.save(data); return true;
+  },
+  markStatus(id, status) {
+    const data = this.load();
+    const eq = data.find(e => e.id === id);
+    if (!eq) return;
+    eq.status = status;
+    this.save(data);
+  },
+  add(item)  { const d = this.load(); d.push(item); this.save(d); },
+  remove(id) { this.save(this.load().filter(e => e.id !== id)); },
+  assign(id, coachName) {
+    const data = this.load();
+    const eq = data.find(e => e.id === id);
+    if (!eq) return;
+    Object.assign(eq, { status:'Assigned', assignedTo:coachName, assignedAt:Date.now(),
+                         checkedOutTo:null, checkedOutAt:null });
+    this.save(data);
+  },
+  unassign(id) {
+    const data = this.load();
+    const eq = data.find(e => e.id === id);
+    if (!eq) return;
+    Object.assign(eq, { status:'Available', assignedTo:null, assignedAt:null });
+    this.save(data);
+  },
+};
+
+// ─────────────────────────────────────────────────────────────
+// TOAST
+// ─────────────────────────────────────────────────────────────
+let _toastTimer = null;
+function toast(msg, type = 'success') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl text-white font-semibold text-sm max-w-xs text-center pointer-events-none transition-opacity duration-300 ${type === 'success' ? 'bg-green-600' : type === 'warn' ? 'bg-yellow-500' : 'bg-red-600'}`;
+  if (_toastTimer) clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => { el.classList.add('hidden'); }, 3200);
+}
+
+// ─────────────────────────────────────────────────────────────
+// SCANNER WRAPPER
+// ─────────────────────────────────────────────────────────────
+const cam = {
+  main:  null,
+  admin: null,
+  assoc: null,
+  permissionReady: false,
+  async ensurePermission() {
+    if (this.permissionReady) return true;
+    if (!navigator.mediaDevices?.getUserMedia) return false;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      stream.getTracks().forEach(track => track.stop());
+      this.permissionReady = true;
+      return true;
+    } catch (err) {
+      toast('Camera permission is required for scanning.', 'error');
+      throw err;
+    }
+  },
+  async _tryStart(instance, onCode, cfg = SCANNER_CFG()) {
+    await this.ensurePermission();
+    try {
+      await instance.start({ facingMode:'environment' }, cfg, onCode, ()=>{});
+    } catch {
+      await instance.start({ facingMode:'user' },        cfg, onCode, ()=>{});
+    }
+  },
+  async start(elementId, onCode) {
+    await this.stop('main');
+    this.main = new Html5Qrcode(elementId);
+    await this._tryStart(this.main, onCode);
+  },
+  async startAdmin(onCode) {
+    await this.stop('admin');
+    this.admin = new Html5Qrcode('admin-reader');
+    await this._tryStart(this.admin, onCode);
+  },
+  async startAssoc(onCode) {
+    await this.stop('assoc');
+    this.assoc = new Html5Qrcode('assoc-badge-reader');
+    await this._tryStart(this.assoc, onCode, BARCODE_CFG());
+  },
+  async stop(which = 'both') {
+    for (const key of (which === 'both' ? ['main','admin','assoc'] : [which])) {
+      if (this[key]) {
+        try { await this[key].stop(); } catch {}
+        this[key] = null;
+      }
+    }
+  },
+};
+
+// ─────────────────────────────────────────────────────────────
+// APP  — state machine + UI controllers
+// ─────────────────────────────────────────────────────────────
+const app = {
+
+  // ── State ────────────────────────────────────────────────
+  view:      'scan',
+  scanPhase: 'idle',
+  pending:   { device: null, badge: null, tally: [] },
+  _scanLock: false,
+  assignTarget: null,   // id of device currently being assigned to a coach
+  dashFilter:{ status:'all', cat:'all' },
+  _autoRefresh: null,
+  _flashTimer:   null,
+
+  // ── Navigation ───────────────────────────────────────────
+  navigate(view) {
+    cam.stop();
+    app.scanPhase = 'idle';
+    ['scan','dashboard','admin'].forEach(v => {
+      document.getElementById(`view-${v}`).classList.toggle('hidden', v !== view);
+      document.getElementById(`tab-${v}`).classList.toggle('active', v === view);
+    });
+    app.view = view;
+    if (view === 'scan') {
+      app._resetScanUI();
+      cam.ensurePermission().catch(() => {}); // one camera prompt per page session
+    }
+    if (view === 'dashboard') { app.renderDashboard(); }
+    if (view === 'admin')     { app.renderAdmin(); app.renderAssociates(); }
+    renderIcons();
+  },
+
+  // ── Scan UI helpers ──────────────────────────────────────
+  _resetScanUI() {
+    document.getElementById('scan-action-select').classList.remove('hidden');
+    document.getElementById('scan-flow').classList.add('hidden');
+    document.getElementById('reader').classList.add('hidden');
+    document.getElementById('confirm-panel').classList.add('hidden');
+    document.getElementById('manual-panel').classList.add('hidden');
+    document.getElementById('checkin-tally').classList.add('hidden');
+  },
+  _showFlow() {
+    document.getElementById('scan-action-select').classList.add('hidden');
+    document.getElementById('scan-flow').classList.remove('hidden');
+  },
+  _setStatus(text, type = 'info') {
+    const wrap = document.getElementById('scan-status');
+    const txt  = document.getElementById('scan-status-text');
+    const map  = { info:'bg-blue-50 border-blue-200', success:'bg-green-50 border-green-200',
+                   warn:'bg-yellow-50 border-yellow-200', error:'bg-red-50 border-red-200' };
+    const tmap = { info:'text-wblue', success:'text-green-700', warn:'text-yellow-700', error:'text-red-600' };
+    wrap.className = `text-center mb-4 p-3 rounded-xl border ${map[type] || map.info}`;
+    txt.className  = `font-semibold text-sm ${tmap[type] || tmap.info}`;
+    txt.textContent = text;
+  },
+  _flashScan(name, sub = '', color = '#2a8703', textColor = '#ffffff') {
+    const el  = document.getElementById('scan-flash');
+    const nm  = document.getElementById('scan-flash-name');
+    const sb  = document.getElementById('scan-flash-sub');
+    const ic  = document.getElementById('scan-flash-icon');
+    nm.textContent     = name;
+    sb.textContent     = sub;
+    nm.style.color     = textColor;
+    sb.style.color     = textColor;
+    ic.style.color     = textColor;
+    ic.parentElement.style.background = textColor === '#ffffff'
+      ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.08)';
+    el.style.background = color;
+    el.classList.remove('flash-out');
+    el.style.opacity = '1';
+    clearTimeout(app._flashTimer);
+    app._flashTimer = setTimeout(() => {
+      el.classList.add('flash-out');
+      el.style.opacity = '0';
+    }, 750);
+  },
+  _renderSteps(active, labels) {
+    document.getElementById('step-indicator').innerHTML = labels.map((lbl, i) => {
+      const cls = i < active - 1 ? 'step-done' : i === active - 1 ? 'step-active' : 'step-inactive';
+      const dot = i < active - 1 ? icon('check', 'w-3.5 h-3.5') : String(i + 1);
+      const line = i < labels.length - 1
+        ? `<div class="h-0.5 w-8 ${i < active - 1 ? 'bg-green-500' : 'bg-gray-200'}"></div>` : '';
+      return `<div class="flex flex-col items-center gap-1">
+        <div class="step-dot ${cls}">${dot}</div>
+        <span class="text-xs text-gray-500 text-center" style="max-width:64px">${lbl}</span>
+      </div>${line}`;
+    }).join('');
+    renderIcons();
+  },
+
+  // ── Check-Out flow ───────────────────────────────────────
+  startCheckout() {
+    app.scanPhase = 'co_device';
+    app.pending   = { device:null, badge:null, tally:[] };
+    app._showFlow();
+    app._renderSteps(1, ['Scan Device', 'Scan Badge']);
+    app._setStatus('Point camera at the device QR code');
+    document.getElementById('reader').classList.remove('hidden');
+    cam.start('reader', app._onScan);
+  },
+
+  // ── Check-In flow (tally mode) ───────────────────────────
+  startCheckin() {
+    app.scanPhase = 'ci_device';
+    app.pending   = { device:null, badge:null, tally:[] };
+    app._showFlow();
+    document.getElementById('step-indicator').innerHTML = '';
+    app._setStatus('Scan devices one by one — camera stays on');
+    document.getElementById('reader').classList.remove('hidden');
+    document.getElementById('checkin-tally').classList.remove('hidden');
+    app._renderTally();
+    cam.start('reader', app._onScan);
+  },
+
+  // ── Manual Check-In (tally mode) ─────────────────────────
+  startManualCheckin() {
+    app.scanPhase = 'manual';
+    app.pending   = { device:null, badge:null, tally:[] };
+    app._showFlow();
+    document.getElementById('reader').classList.add('hidden');
+    document.getElementById('step-indicator').innerHTML = '';
+    app._setStatus('Tap devices below to add them to the list', 'warn');
+    document.getElementById('checkin-tally').classList.remove('hidden');
+    document.getElementById('manual-panel').classList.remove('hidden');
+    app._renderTally();
+    app._renderManualList();
+  },
+
+  // ── Tally helpers ────────────────────────────────────────
+  _addToTally(eq) {
+    if (app.pending.tally.find(t => t.id === eq.id)) {
+      app._setStatus(`${eq.name} is already in the list`, 'warn');
+      return;
+    }
+    app.pending.tally.push(eq);
+    app._renderTally();
+    if (app.scanPhase === 'manual') app._renderManualList();
+    app._setStatus(`Added ${eq.name} — keep scanning or tap Check In`, 'success');
+    app._scanLock = true;
+    setTimeout(() => { app._scanLock = false; }, 1500);
+  },
+  _removeTallyItem(id) {
+    app.pending.tally = app.pending.tally.filter(t => t.id !== id);
+    app._renderTally();
+    if (app.scanPhase === 'manual') app._renderManualList();
+  },
+  _renderTally() {
+    const tally    = app.pending.tally;
+    const n        = tally.length;
+    const autoMode = app.scanPhase === 'ci_device';
+    document.getElementById('tally-count').textContent = `${n} device${n !== 1 ? 's' : ''}`;
+    const btn = document.getElementById('tally-confirm-btn');
+    if (autoMode) {
+      btn.textContent = n ? `Done (✓ ${n} checked in)` : 'Done';
+      btn.onclick = () => app.cancelScan();
+      btn.className = 'w-full bg-gray-700 text-white rounded-xl py-3 font-bold text-sm active:scale-95 transition-transform';
+    } else {
+      btn.textContent = `Check In All (${n})`;
+      btn.onclick = () => app.confirmCheckin();
+      btn.className = 'w-full bg-green-600 text-white rounded-xl py-3 font-bold text-sm active:scale-95 transition-transform';
+    }
+    document.getElementById('tally-list').innerHTML = n === 0
+      ? `<p class="text-xs text-gray-400 text-center py-2">${autoMode ? 'Scan a device to check it in.' : 'No devices added yet.'}</p>`
+      : tally.map(e => `
+          <div class="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-1.5">
+            <span>${catIcon(e.category)}</span>
+            <span class="flex-1 text-sm font-medium">${escHtml(e.name)}</span>
+            ${autoMode
+              ? `<span class="text-green-600">${icon('check', 'w-4 h-4')}</span>`
+              : `<span class="text-xs text-gray-400">${escHtml(resolveName(e.checkedOutTo))}</span>
+                 <button onclick="app._removeTallyItem('${e.id}')" class="text-gray-400 hover:text-red-600 ml-1" aria-label="Remove">${icon('x', 'w-4 h-4')}</button>`
+            }
+          </div>`).join('');
+    renderIcons();
+  },
+  confirmCheckin() {
+    const tally = app.pending.tally;
+    if (!tally.length) { toast('Nothing in the list yet!', 'warn'); return; }
+    tally.forEach(eq => db.checkin(eq.id));
+    toast(`✅ ${tally.length} device${tally.length !== 1 ? 's' : ''} checked in — all available!`);
+    app.cancelScan();
+  },
+  // ── Manual list: exclude Assigned + already-tallied ────────────────────
+  _renderManualList() {
+    const tallyIds = new Set(app.pending.tally.map(t => t.id));
+    const out = db.load().filter(e => e.status === 'CheckedOut' && !tallyIds.has(e.id));
+    const el  = document.getElementById('manual-device-list');
+    if (!out.length) {
+      el.innerHTML = `<p class="text-xs text-gray-400 text-center py-4">${tallyIds.size ? 'All checked-out devices are in the list above.' : 'No devices currently checked out.'}</p>`;
+      return;
+    }
+    el.innerHTML = out.map(e => `
+      <button onclick="app._addToTally(db.findById('${e.id}'))"
+        class="w-full text-left border border-gray-200 rounded-xl p-2.5 hover:bg-green-50 hover:border-green-300 active:scale-95 transition-all">
+        <div class="flex items-center gap-2">
+          <span class="text-lg">${catIcon(e.category)}</span>
+          <div class="flex-1 min-w-0">
+            <div class="font-medium text-sm">${escHtml(e.name)}</div>
+            <div class="text-xs text-gray-400">${escHtml(e.qrCode)} · ${escHtml(resolveName(e.checkedOutTo))}</div>
+          </div>
+          <span class="text-green-600">${icon('plus', 'w-4 h-4')}</span>
+        </div>
+      </button>`).join('');
+    renderIcons();
+  },
+
+  // ── Scan handler (state machine) ─────────────────────────
+  _onScan(code) {
+    if (app._scanLock) return;   // ← drop duplicate fires while camera settles
+    const phase = app.scanPhase;
+
+    if (phase === 'co_device') {
+      const eq = db.findByQR(code);
+      if (!eq) { app._setStatus(`❌ Not found: "${escHtml(code)}" — try again`, 'error'); return; }
+      if (eq.status === 'CheckedOut') {
+        app._setStatus(`Already out: ${eq.name} → ${resolveName(eq.checkedOutTo)}`, 'warn'); return;
+      }
+      app._scanLock = true;
+      app.pending.device = eq;
+      app.scanPhase = 'co_badge';
+      app._renderSteps(2, ['Scan Device', 'Scan Badge']);
+      app._setStatus(`Got ${eq.name}. Now scan associate badge…`, 'success');
+      app._flashScan(eq.name, 'Now scan associate badge', '#0053e2');
+      setTimeout(() => { app._scanLock = false; }, 1500);
+    }
+    else if (phase === 'co_badge') {
+      app._scanLock = true;
+      app.pending.badge = code;
+      cam.stop('main');
+      const known = dbAssoc.findByCode(code);
+      app._flashScan(known ? known.name : 'Badge scanned', known ? 'Registered associate' : 'Unregistered badge', '#ffffff', '#1f2937');
+      if (known) {
+        app._showCheckoutConfirm();
+      } else {
+        app._showBadgeRegModal(code);
+      }
+    }
+    else if (phase === 'ci_device') {
+      const eq = db.findByQR(code);
+      if (!eq)                       { app._setStatus(`❌ Not found: "${escHtml(code)}"`, 'error'); return; }
+      if (eq.status === 'Available') { app._setStatus(`${eq.name} is already available!`, 'warn'); return; }
+      if (eq.status === 'Assigned')  { app._setStatus(`${eq.name} is permanently assigned — unassign in Admin first`, 'warn'); return; }
+      if (app.pending.tally.some(t => t.id === eq.id)) { app._setStatus(`${eq.name} already scanned`, 'warn'); return; }
+      app._scanLock = true;
+      db.checkin(eq.id);
+      app.pending.tally.push({ ...eq });
+      app._renderTally();
+      app._flashScan(eq.name, 'Checked in ✓', '#2a8703');
+      app._setStatus(`✓ ${eq.name} checked in — keep scanning`, 'success');
+      setTimeout(() => { app._scanLock = false; }, 1500);
+    }
+    else if (phase === 'admin_qr') {
+      document.getElementById('add-qr').value = code;
+      cam.stop('admin');
+      document.getElementById('admin-reader').classList.add('hidden');
+      app.scanPhase = 'idle';
+      toast(`📷 QR captured: ${code}`);
+    }
+    else if (phase === 'admin_badge') {
+      document.getElementById('assoc-badge').value = code;
+      cam.stop('assoc');
+      document.getElementById('assoc-badge-reader').classList.add('hidden');
+      document.getElementById('assoc-scanner-hint').classList.add('hidden');
+      app.scanPhase = 'idle';
+      const known = dbAssoc.findByCode(code);
+      toast(known ? `⚠️ Badge already registered to ${known.name}` : `📷 Badge captured: ${code}`, known ? 'warn' : 'success');
+    }
+  },
+
+  // ── Unknown-badge registration modal ─────────────────────
+  _showBadgeRegModal(code) {
+    document.getElementById('badge-reg-name').value = '';
+    document.getElementById('badge-reg-modal').classList.remove('hidden');
+    renderIcons();
+    setTimeout(() => document.getElementById('badge-reg-name').focus(), 50);
+  },
+  _confirmBadgeReg() {
+    const name = document.getElementById('badge-reg-name').value.trim();
+    if (!name) { document.getElementById('badge-reg-name').focus(); return; }
+    dbAssoc.add({ id: uid(), name, badgeCode: app.pending.badge, addedAt: Date.now() });
+    toast(`${name} registered!`, 'success');
+    document.getElementById('badge-reg-modal').classList.add('hidden');
+    app._showCheckoutConfirm();
+  },
+  _skipBadgeReg() {
+    document.getElementById('badge-reg-modal').classList.add('hidden');
+    app._showCheckoutConfirm();
+  },
+
+  // ── Confirm panels ───────────────────────────────────
+  _showCheckoutConfirm() {
+    const { device:eq, badge } = app.pending;
+    const assocName = resolveName(badge);
+    document.getElementById('reader').classList.add('hidden');
+    document.getElementById('confirm-panel').classList.remove('hidden');
+    document.getElementById('confirm-title').innerHTML = `${icon('log-out', 'w-4 h-4')} Confirm Check-Out`; renderIcons();
+    document.getElementById('confirm-details').innerHTML = `
+      <div class="flex items-center gap-3 p-3 bg-blue-50 rounded-xl">
+        <span class="text-3xl">${catIcon(eq.category)}</span>
+        <div><div class="font-semibold">${escHtml(eq.name)}</div>
+             <div class="text-xs text-gray-400">${escHtml(eq.qrCode)}</div></div>
+      </div>
+      <div class="flex items-center gap-3 p-3 bg-green-50 rounded-xl">
+        <span class="text-wblue">${icon('badge', 'w-7 h-7')}</span>
+        <div>
+          <div class="font-semibold">${escHtml(assocName)}</div>
+          <div class="text-xs text-gray-400">${assocName !== badge ? 'Registered associate' : 'Unregistered badge — device will still be tracked'}</div>
+        </div>
+      </div>`;
+    renderIcons();
+  },
+  _showCheckinConfirm() {
+    const eq  = app.pending.device;
+    const dur = eq.checkedOutAt ? fmtDuration(Date.now() - eq.checkedOutAt) : '—';
+    const who = resolveName(eq.checkedOutTo);
+    document.getElementById('reader').classList.add('hidden');
+    document.getElementById('confirm-panel').classList.remove('hidden');
+    document.getElementById('confirm-title').innerHTML = `${icon('log-in', 'w-4 h-4')} Confirm Check-In`; renderIcons();
+    document.getElementById('confirm-details').innerHTML = `
+      <div class="flex items-center gap-3 p-3 bg-blue-50 rounded-xl">
+        <span class="text-3xl">${catIcon(eq.category)}</span>
+        <div><div class="font-semibold">${escHtml(eq.name)}</div>
+             <div class="text-xs text-gray-400">${escHtml(eq.qrCode)}</div></div>
+      </div>
+      <div class="flex items-center gap-3 p-3 bg-green-50 rounded-xl">
+        <span class="text-wblue">${icon('badge', 'w-7 h-7')}</span>
+        <div>
+          <div class="font-semibold">Returning from: ${escHtml(who)}</div>
+          <div class="text-xs text-gray-400">Duration: ${dur} · Device will return to Available pool</div>
+        </div>
+      </div>`;
+    renderIcons();
+  },
+  confirmAction() {
+    // Checkout only — check-in now handled by confirmCheckin()
+    const { device:eq, badge } = app.pending;
+    if (eq && badge) {
+      db.checkout(eq.id, badge);
+      toast(`✅ ${eq.name} → ${resolveName(badge)}!`);
+      app.cancelScan();
+    }
+  },
+  cancelScan() {
+    cam.stop('main');
+    app.scanPhase = 'idle';
+    app._scanLock = false;
+    app.pending   = { device:null, badge:null, tally:[] };
+    clearTimeout(app._flashTimer);
+    document.getElementById('scan-flash').style.opacity = '0';
+    document.getElementById('badge-reg-modal').classList.add('hidden');
+    app._resetScanUI();
+  },
+
+  // ── Dashboard ────────────────────────────────────────────
+  setFilter(status) {
+    app.dashFilter.status = status;
+    document.querySelectorAll('.filter-btn').forEach(b => {
+      const on = b.id === `filter-${status}`;
+      b.classList.toggle('on', on);
+    });
+    app.renderDashboard();
+  },
+  renderDashboard() {
+    const all    = db.load();
+    const cat    = document.getElementById('dash-cat-filter')?.value || 'all';
+    const status = app.dashFilter.status;
+    const rows   = all.filter(e =>
+      (cat    === 'all' || e.category === cat) &&
+      (status === 'all' || e.status   === status)
+    );
+
+    // ── Stats
+    const cnt = { Available:0, CheckedOut:0, Missing:0, Assigned:0 };
+    all.forEach(e => { cnt[e.status] = (cnt[e.status] || 0) + 1; });
+    document.getElementById('stats-cards').innerHTML = [
+      { label:'Total',          val:all.length,          icon:'package',        cls:'text-wblue'      },
+      { label:'Available',      val:cnt.Available || 0,  icon:'circle-check',   cls:'text-green-600'  },
+      { label:'Checked Out',    val:cnt.CheckedOut || 0, icon:'log-out',        cls:'text-wblue'      },
+      { label:'Coach Assigned', val:cnt.Assigned || 0,   icon:'pin',            cls:'text-purple-700' },
+      { label:'Missing',        val:cnt.Missing || 0,    icon:'triangle-alert', cls:'text-red-600'    },
+    ].map(s => `
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 text-center">
+        <div class="${s.cls} mb-2 flex justify-center">${icon(s.icon, 'w-5 h-5')}</div>
+        <div class="text-3xl font-semibold ${s.cls}">${s.val}</div>
+        <div class="text-xs text-gray-500 mt-1">${s.label}</div>
+      </div>`).join('');
+
+    // ── Alerts
+    const overdue = all.filter(e => e.status === 'CheckedOut' && isOverdue(e.checkedOutAt));
+    const banner  = document.getElementById('alerts-banner');
+    banner.classList.toggle('hidden', overdue.length === 0);
+    if (overdue.length) {
+      document.getElementById('alerts-list').innerHTML = overdue.map(e =>
+        `<li>${escHtml(e.name)} — <strong>${escHtml(resolveName(e.checkedOutTo))}</strong> · ${fmtDuration(Date.now() - e.checkedOutAt)}</li>`
+      ).join('');
+    }
+
+    // ── Table
+    const tbody = document.getElementById('dash-table-body');
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="text-center py-10 text-gray-400">No devices match the current filter.</td></tr>';
+    } else {
+      tbody.innerHTML = rows.map(e => {
+        const elapsed  = e.checkedOutAt ? Date.now() - e.checkedOutAt : null;
+        const over     = isOverdue(e.checkedOutAt);
+        const badgeCls = e.status === 'Available'  ? 'badge-available'
+                         : e.status === 'CheckedOut' ? 'badge-checkedout'
+                         : e.status === 'Assigned'   ? 'badge-assigned'
+                         : 'badge-missing';
+        const displayStatus = e.status === 'CheckedOut' ? 'Checked Out'
+                            : e.status === 'Assigned'   ? 'Coach'
+                            : e.status;
+        const assignedCol = e.status === 'Assigned'
+          ? escHtml(e.assignedTo || '—')
+          : escHtml(resolveName(e.checkedOutTo));
+        return `<tr class="${over ? 'bg-red-50' : ''} border-b border-gray-100 hover:bg-gray-50 transition-colors">
+          <td class="px-4 py-3 font-medium">
+            <div class="flex items-center gap-1.5">${catIcon(e.category)} ${escHtml(e.name)}</div>
+            ${(e.status === 'CheckedOut' || e.status === 'Assigned') ? `
+            <div class="md:hidden flex items-center gap-1.5 mt-0.5 flex-wrap">
+              ${assignedCol ? `<span class="text-xs text-gray-500">${assignedCol}</span>` : ''}
+              ${assignedCol && elapsed ? '<span class="text-xs text-gray-300">&middot;</span>' : ''}
+              ${elapsed ? `<span class="text-xs font-medium ${over ? 'text-red-600' : 'text-gray-400'}">${fmtDuration(elapsed)}</span>` : ''}
+            </div>` : ''}
+          </td>
+          <td class="px-4 py-3 text-gray-400 text-xs hidden sm:table-cell">${escHtml(e.category)}</td>
+          <td class="px-4 py-3">
+            <span class="${badgeCls} px-2.5 py-0.5 rounded-full text-xs font-bold">${displayStatus}</span>
+          </td>
+          <td class="px-4 py-3 text-xs text-gray-500 hidden md:table-cell">${assignedCol}</td>
+          <td class="px-4 py-3 text-xs ${over ? 'text-red-600 font-bold' : 'text-gray-400'} hidden md:table-cell">${elapsed ? fmtDuration(elapsed) : '—'}</td>
+          <td class="px-4 py-3 text-center">${over ? `<span title="Overdue &gt;12h" class="text-red-600 inline-flex justify-center">${icon('triangle-alert', 'w-4 h-4')}</span>` : ''}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    document.getElementById('dash-last-updated').textContent =
+      `Updated ${new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' })}`;
+    renderIcons();
+  },
+
+  // ── Admin ────────────────────────────────────────────────
+  addEquipment() {
+    const name     = document.getElementById('add-name').value.trim();
+    const category = document.getElementById('add-category').value;
+    const qrCode   = document.getElementById('add-qr').value.trim();
+    if (!name || !qrCode)  { toast('Name and QR code are required.', 'error'); return; }
+    if (db.findByQR(qrCode)) { toast(`❌ QR "${qrCode}" already exists!`, 'error'); return; }
+    db.add(mk(name, category, qrCode));
+    toast(`✅ ${name} added!`);
+    document.getElementById('add-name').value = '';
+    document.getElementById('add-qr').value   = '';
+    app.renderAdmin();
+  },
+  removeEquipment(id) {
+    const eq = db.findById(id);
+    if (!eq) return;
+    if (eq.status === 'CheckedOut' && !confirm(`${eq.name} is checked out. Remove anyway?`)) return;
+    db.remove(id);
+    toast(`🗑️ ${eq.name} removed.`);
+    app.renderAdmin();
+  },
+  setMissingStatus(id) {
+    const eq = db.findById(id);
+    if (!eq) return;
+    if (eq.status === 'Assigned') { toast('Unassign from coach first before marking missing.', 'warn'); return; }
+    const next = eq.status === 'Missing' ? 'Available' : 'Missing';
+    db.markStatus(id, next);
+    toast(next === 'Missing' ? `⚠️ ${eq.name} marked Missing.` : `✅ ${eq.name} marked Available.`, next === 'Missing' ? 'warn' : 'success');
+    app.renderAdmin();
+  },
+  startAssign(id) {
+    app.assignTarget = id;
+    app.renderAdmin();
+    // scroll the input into view after render
+    setTimeout(() => { document.getElementById(`assign-input-${id}`)?.focus(); }, 50);
+  },
+  cancelAssign() {
+    app.assignTarget = null;
+    app.renderAdmin();
+  },
+  confirmAssign(id) {
+    const name = (document.getElementById(`assign-input-${id}`)?.value || '').trim();
+    if (!name) { toast('Enter a coach name.', 'error'); return; }
+    db.assign(id, name);
+    app.assignTarget = null;
+    toast(`📌 Assigned to ${name}!`);
+    app.renderAdmin();
+  },
+  unassignDevice(id) {
+    const eq = db.findById(id);
+    if (!eq) return;
+    if (!confirm(`Remove permanent assignment of ${eq.name} from ${eq.assignedTo}?`)) return;
+    db.unassign(id);
+    toast(`✅ ${eq.name} returned to available pool.`);
+    app.renderAdmin();
+  },
+  toggleAdminScanner() {
+    const el = document.getElementById('admin-reader');
+    if (!el.classList.contains('hidden')) {
+      el.classList.add('hidden');
+      cam.stop('admin');
+      app.scanPhase = 'idle';
+      return;
+    }
+    el.classList.remove('hidden');
+    app.scanPhase = 'admin_qr';
+    cam.startAdmin(app._onScan);
+  },
+  renderAdmin() {
+    const cat      = document.getElementById('admin-cat-filter')?.value || 'all';
+    const all      = db.load();
+    const filtered = cat === 'all' ? all : all.filter(e => e.category === cat);
+    const el       = document.getElementById('admin-eq-list');
+
+    if (!filtered.length) {
+      el.innerHTML = '<p class="text-sm text-gray-400 text-center py-6">No equipment found.</p>';
+    } else {
+      el.innerHTML = filtered.map(e => {
+        const isAssigned  = e.status === 'Assigned';
+        const isMissing   = e.status === 'Missing';
+        const isAssigning = app.assignTarget === e.id;
+        const rowCls = isAssigned  ? 'bg-purple-50 border-purple-200'
+                     : isMissing   ? 'bg-red-50 border-red-200'
+                     : e.status === 'CheckedOut' ? 'bg-blue-50 border-blue-200'
+                     : 'bg-white border-gray-200';
+        const statusLine = isAssigned
+          ? `<div class="text-xs text-purple-600 font-medium flex items-center gap-1">${icon('pin', 'w-3.5 h-3.5')} ${escHtml(e.assignedTo)}</div>`
+          : e.checkedOutTo
+          ? `<div class="text-xs text-wblue">→ ${escHtml(resolveName(e.checkedOutTo))}</div>`
+          : '';
+
+        // Inline assign form replaces buttons when this device is being assigned
+        const buttonsHtml = isAssigning ? `
+          <div class="flex gap-1 items-center">
+            <input id="assign-input-${e.id}" type="text" placeholder="Coach name"
+              class="border border-purple-300 rounded-lg px-2 py-1 text-xs w-28 focus:outline-none focus:border-purple-500" />
+            <button onclick="app.confirmAssign('${e.id}')"
+              class="text-xs bg-purple-600 text-white rounded-lg px-2 py-1 hover:bg-purple-700">${icon('check', 'w-3.5 h-3.5')}</button>
+            <button onclick="app.cancelAssign()"
+              class="text-xs bg-gray-100 border border-gray-300 text-gray-600 rounded-lg px-2 py-1">${icon('x', 'w-3.5 h-3.5')}</button>
+          </div>` : `
+          <div class="flex gap-1 flex-shrink-0">
+            ${isAssigned ? `
+              <button onclick="app.unassignDevice('${e.id}')"
+                class="text-xs bg-purple-50 border border-purple-300 text-purple-700 rounded-lg px-2 py-1 hover:bg-purple-100">
+                <span class="inline-flex items-center gap-1">${icon('pin-off', 'w-3.5 h-3.5')}Unassign</span>
+              </button>` : `
+              <button onclick="app.startAssign('${e.id}')"
+                class="text-xs bg-purple-50 border border-purple-300 text-purple-700 rounded-lg px-2 py-1 hover:bg-purple-100">
+                <span class="inline-flex items-center gap-1">${icon('pin', 'w-3.5 h-3.5')}Coach</span>
+              </button>
+              <button onclick="app.setMissingStatus('${e.id}')"
+                class="text-xs border rounded-lg px-2 py-1 font-medium transition-colors
+                       ${isMissing ? 'bg-green-50 border-green-300 text-green-700 hover:bg-green-100'
+                                   : 'bg-yellow-50 border-yellow-300 text-yellow-700 hover:bg-yellow-100'}">
+                ${isMissing ? `<span class="inline-flex items-center gap-1">${icon('circle-check', 'w-3.5 h-3.5')}Restore</span>` : `<span class="inline-flex items-center gap-1">${icon('triangle-alert', 'w-3.5 h-3.5')}Missing</span>`}
+              </button>`}
+            <button onclick="app.removeEquipment('${e.id}')"
+              class="text-xs bg-red-50 border border-red-300 text-red-600 rounded-lg px-2 py-1 hover:bg-red-100">
+              ${icon('trash-2', 'w-3.5 h-3.5')}
+            </button>
+          </div>`;
+
+        return `
+          <div class="flex items-center gap-2 border rounded-xl p-3 ${rowCls}">
+            <span class="text-xl flex-shrink-0">${catIcon(e.category)}</span>
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-semibold truncate">${escHtml(e.name)}</div>
+              <div class="text-xs text-gray-400">${escHtml(e.qrCode)} · ${e.status}</div>
+              ${statusLine}
+            </div>
+            ${buttonsHtml}
+          </div>`;
+      }).join('');
+    }
+    document.getElementById('admin-count').textContent =
+      `${filtered.length} device${filtered.length !== 1 ? 's' : ''} shown · ${all.length} total`;
+    renderIcons();
+  },
+
+  // ── Associates ───────────────────────────────────────────
+  addAssociate() {
+    const name      = document.getElementById('assoc-name').value.trim();
+    const badgeCode = document.getElementById('assoc-badge').value.trim();
+    if (!name || !badgeCode) { toast('Name and badge code are required.', 'error'); return; }
+    if (dbAssoc.findByCode(badgeCode)) { toast(`❌ Badge already registered to ${dbAssoc.findByCode(badgeCode).name}!`, 'error'); return; }
+    dbAssoc.add({ id:uid(), name, badgeCode, addedAt:Date.now() });
+    toast(`✅ ${name} registered!`);
+    document.getElementById('assoc-name').value  = '';
+    document.getElementById('assoc-badge').value = '';
+    app.renderAssociates();
+  },
+  removeAssociate(id) {
+    const assoc = dbAssoc.load().find(a => a.id === id);
+    if (!assoc) return;
+    dbAssoc.remove(id);
+    toast(`🗑️ ${assoc.name} removed.`);
+    app.renderAssociates();
+  },
+  toggleAssocScanner() {
+    const el   = document.getElementById('assoc-badge-reader');
+    const hint = document.getElementById('assoc-scanner-hint');
+    if (!el.classList.contains('hidden')) {
+      el.classList.add('hidden');
+      hint.classList.add('hidden');
+      cam.stop('assoc');
+      app.scanPhase = 'idle';
+      return;
+    }
+    el.classList.remove('hidden');
+    hint.classList.remove('hidden');
+    app.scanPhase = 'admin_badge';
+    cam.startAssoc(app._onScan);
+  },
+  renderAssociates() {
+    const all = dbAssoc.load();
+    const el  = document.getElementById('assoc-list');
+    if (!el) return;
+    if (!all.length) {
+      el.innerHTML = '<p class="text-sm text-gray-400 text-center py-6">No associates registered yet.<br/>Add one using the form to the left.</p>';
+    } else {
+      el.innerHTML = all.map(a => `
+        <div class="flex items-center gap-3 border border-gray-200 rounded-xl p-3 bg-white">
+          <span class="text-wblue bg-blue-50 rounded-lg w-8 h-8 flex items-center justify-center">${icon('badge', 'w-4 h-4')}</span>
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-semibold">${escHtml(a.name)}</div>
+            <div class="text-xs text-gray-400 flex items-center gap-1">${icon('lock', 'w-3.5 h-3.5')}Badge linked</div>
+          </div>
+          <button onclick="app.removeAssociate('${a.id}')"
+            class="text-xs bg-red-50 border border-red-300 text-red-600 rounded-lg px-2 py-1 hover:bg-red-100 flex-shrink-0">${icon('trash-2', 'w-3.5 h-3.5')}</button>
+        </div>`).join('');
+    }
+    const countEl = document.getElementById('assoc-count');
+    if (countEl) countEl.textContent = `${all.length} associate${all.length !== 1 ? 's' : ''} registered`;
+    renderIcons();
+  },
+
+  // ── Init ─────────────────────────────────────────────────
+  init() {
+    db.load(); // ensure seed data exists
+
+    // Tick clock
+    const clockEl = document.getElementById('header-clock');
+    const tick = () => { clockEl.textContent = new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }); };
+    tick();
+    setInterval(tick, 10_000);
+
+    // Auto-refresh dashboard every 30 s
+    setInterval(() => { if (app.view === 'dashboard') app.renderDashboard(); }, 30_000);
+
+    // Boot into scan view
+    app.navigate('scan');
+    app.setFilter('all');
+  },
+};
+
+document.addEventListener('DOMContentLoaded', () => app.init());
+</script>
+</body>
+</html>
