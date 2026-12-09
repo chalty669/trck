@@ -127,18 +127,39 @@ export function buildStandaloneHtml(options?: {
     <div id="reader-shell" class="hidden space-y-2">
       <div class="relative rounded-2xl overflow-hidden border border-slate-200 bg-slate-950">
         <div id="reader" class="scanner-host min-h-[220px]"></div>
-        <div id="reader-error" class="hidden min-h-[220px] flex flex-col items-center justify-center gap-3 p-6 text-center bg-slate-900 text-slate-100">
-          <i data-lucide="camera-off" class="w-8 h-8 text-red-400"></i>
-          <p id="reader-error-msg" class="text-xs text-slate-300 max-w-xs"></p>
-          <button onclick="app.retryMainCamera()" class="px-4 py-2 rounded-lg bg-wblue text-white text-xs font-semibold">Retry Camera</button>
+        <div id="reader-loading" class="hidden min-h-[220px] flex flex-col items-center justify-center gap-3 p-6 text-slate-200">
+          <div class="w-9 h-9 rounded-full border-2 border-blue-400 border-t-transparent animate-spin"></div>
+          <p class="text-sm font-medium">Starting camera…</p>
+          <p class="text-xs text-slate-400 text-center max-w-xs">Tap Allow if your browser asks for camera permission.</p>
         </div>
-        <button id="reader-flip-btn" onclick="app.flipMainCamera()" class="hidden absolute top-2.5 right-2.5 z-10 px-2.5 py-1.5 rounded-lg bg-slate-900/75 text-white text-xs font-medium inline-flex items-center gap-1">
-          <i data-lucide="switch-camera" class="w-3.5 h-3.5"></i>Flip
-        </button>
+        <div id="reader-error" class="hidden min-h-[230px] flex flex-col items-center justify-center gap-3 p-6 text-center bg-slate-900 text-slate-100">
+          <i data-lucide="camera-off" class="w-8 h-8 text-amber-400"></i>
+          <p id="reader-error-title" class="text-sm font-bold">Camera Access Blocked</p>
+          <p id="reader-error-msg" class="text-xs text-slate-300 max-w-sm leading-relaxed"></p>
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button type="button" onclick="app.triggerPhotoScan('main')" class="px-4 py-2.5 rounded-xl bg-wblue text-white text-xs font-bold inline-flex items-center gap-1.5">
+              <i data-lucide="camera" class="w-4 h-4"></i>Snap Photo to Scan
+            </button>
+            <button type="button" id="reader-retry-btn" onclick="app.retryMainCamera()" class="px-3.5 py-2.5 rounded-xl bg-slate-800 text-slate-100 text-xs font-semibold">Retry Live Video</button>
+            <button type="button" onclick="app.openMainManualInput()" class="px-3.5 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-semibold">Type Code</button>
+          </div>
+        </div>
+        <div id="reader-controls" class="hidden absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+          <button type="button" onclick="app.triggerPhotoScan('main')" class="px-2.5 py-1.5 rounded-lg bg-slate-900/75 text-white text-xs font-medium inline-flex items-center gap-1">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i>Photo
+          </button>
+          <button type="button" onclick="app.flipMainCamera()" class="px-2.5 py-1.5 rounded-lg bg-slate-900/75 text-white text-xs font-medium inline-flex items-center gap-1">
+            <i data-lucide="switch-camera" class="w-3.5 h-3.5"></i>Flip
+          </button>
+        </div>
       </div>
+      <div id="photo-feedback" class="hidden rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-800"></div>
       <div class="flex items-center justify-between gap-2 text-xs text-slate-500">
-        <span id="reader-hint">Center the QR code inside the camera frame.</span>
-        <button onclick="app.toggleMainManualInput()" class="text-wblue font-semibold hover:underline whitespace-nowrap">Type code</button>
+        <span id="reader-hint" class="truncate">Center the QR code inside the camera frame.</span>
+        <div class="flex items-center gap-3 shrink-0">
+          <button type="button" onclick="app.triggerPhotoScan('main')" class="text-slate-700 font-semibold hover:text-wblue whitespace-nowrap">Snap photo</button>
+          <button type="button" onclick="app.toggleMainManualInput()" class="text-wblue font-semibold hover:underline whitespace-nowrap">Type code</button>
+        </div>
       </div>
       <form id="main-manual-form" onsubmit="app.submitMainManualCode(event)" class="hidden flex gap-2">
         <input id="main-manual-input" type="text" placeholder="Type QR or badge code..." class="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-blue-600" />
@@ -267,11 +288,14 @@ export function buildStandaloneHtml(options?: {
           <label class="text-xs font-semibold text-slate-600 block mb-1">QR Code Value</label>
           <div class="flex gap-2">
             <input id="add-qr" type="text" placeholder="e.g. EQ-WT-005" class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-blue-600" />
-            <button onclick="app.toggleAdminScanner()" title="Scan QR with camera" class="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 hover:bg-blue-50 hover:border-blue-300">
+            <button type="button" onclick="app.toggleAdminScanner()" title="Scan QR with camera" class="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 hover:bg-blue-50 hover:border-blue-300">
               <i data-lucide="camera" class="w-4 h-4"></i>
             </button>
           </div>
-          <p class="text-xs text-slate-400 mt-1">Must match the QR sticker on the device.</p>
+          <div class="flex items-center justify-between mt-1">
+            <p class="text-xs text-slate-400">Must match the QR sticker on the device.</p>
+            <button type="button" onclick="app.triggerPhotoScan('admin_qr')" class="text-xs font-semibold text-wblue hover:underline">Snap photo</button>
+          </div>
         </div>
         <div id="admin-reader" class="hidden scanner-host border border-blue-200"></div>
         <button onclick="app.addEquipment()" class="w-full bg-wblue text-white rounded-xl py-3 font-bold text-sm">Add to Inventory</button>
@@ -319,9 +343,13 @@ export function buildStandaloneHtml(options?: {
           <label class="text-xs font-semibold text-slate-600 block mb-1">Badge Barcode</label>
           <div class="flex gap-2">
             <input id="assoc-badge" type="text" placeholder="Scan or type badge ID" class="flex-1 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-blue-600" />
-            <button onclick="app.toggleAssocScanner()" title="Scan badge with camera" class="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 hover:bg-amber-50 hover:border-amber-300">
+            <button type="button" onclick="app.toggleAssocScanner()" title="Scan badge with camera" class="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 hover:bg-amber-50 hover:border-amber-300">
               <i data-lucide="camera" class="w-4 h-4"></i>
             </button>
+          </div>
+          <div class="flex items-center justify-between mt-1">
+            <p class="text-xs text-slate-400">Supports UPC-A, Code 128, EAN-13, and QR.</p>
+            <button type="button" onclick="app.triggerPhotoScan('admin_badge')" class="text-xs font-semibold text-wblue hover:underline">Snap photo</button>
           </div>
         </div>
         <div id="assoc-badge-reader" class="hidden scanner-host border border-amber-300"></div>
@@ -393,6 +421,10 @@ export function buildStandaloneHtml(options?: {
     </div>
   </div>
 </div>
+
+<!-- HIDDEN PHOTO DECODER (top-level for iOS Safari) -->
+<div id="file-decoder-host" class="hidden" aria-hidden="true"></div>
+<input id="photo-scan-input" type="file" accept="image/*" capture="environment" onchange="app.handlePhotoFile(event)" class="sr-only" />
 
 <!-- TOAST -->
 <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl text-white font-semibold text-sm max-w-xs text-center pointer-events-none"></div>
@@ -532,58 +564,152 @@ const cam = {
   },
   _cfg(mode) {
     return mode === 'barcode'
-      ? { fps:24, qrbox:(w,h)=>({ width:Math.max(200, Math.floor(w*0.88)), height:Math.max(84, Math.floor(Math.min(w,h)*0.34)) }), aspectRatio:1.65 }
-      : { fps:16, qrbox:(w,h)=>{ const s=Math.max(160, Math.floor(Math.min(w,h)*0.7)); return { width:s, height:s }; }, aspectRatio:1.45 };
+      ? { fps:20, qrbox:(w,h)=>({ width:Math.max(180, Math.floor(w*0.88)), height:Math.max(76, Math.floor(Math.min(w,h)*0.34)) }), aspectRatio:1.6 }
+      : { fps:15, qrbox:(w,h)=>{ const s=Math.max(150, Math.floor(Math.min(w,h)*0.7)); return { width:s, height:s }; }, aspectRatio:1.45 };
   },
-  async _requestPermission() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('Camera access requires HTTPS or localhost in this browser.');
+  async decodePhoto(file, mode) {
+    if (window.BarcodeDetector && typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(file);
+        try {
+          const det = new window.BarcodeDetector({
+            formats: mode === 'barcode'
+              ? ['upc_a','upc_e','code_128','code_39','ean_13','ean_8','itf','qr_code']
+              : ['qr_code','code_128','code_39','ean_13','upc_a','upc_e'],
+          });
+          const res = await det.detect(bmp);
+          const hit = res.find(r => r.rawValue && r.rawValue.trim());
+          if (hit) return hit.rawValue.trim();
+        } finally { bmp.close(); }
+      } catch {}
     }
-    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:{ ideal:this.facing } }, audio:false });
-    stream.getTracks().forEach(t => t.stop());
+    if (!window.Html5Qrcode) return null;
+    const host = document.getElementById('file-decoder-host');
+    if (host) host.innerHTML = '';
+    const dec = new Html5Qrcode('file-decoder-host', {
+      formatsToSupport: this._formats(mode),
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+      verbose: false,
+    });
+    try {
+      const text = await dec.scanFile(file, false);
+      return text ? String(text).trim() : null;
+    } catch { return null; }
+    finally { try { dec.clear(); } catch {} }
   },
   async start(key, elementId, mode, onCode) {
     await this.stop(key);
-    if (key === 'main') {
+    const isMain = key === 'main';
+    if (isMain) {
       this.lastMainMode = mode;
       this.lastMainCb = onCode;
+      document.getElementById('photo-feedback').classList.add('hidden');
       document.getElementById('reader-error').classList.add('hidden');
-      document.getElementById('reader').classList.remove('hidden');
-      document.getElementById('reader-flip-btn').classList.add('hidden');
+      document.getElementById('reader').classList.add('hidden');
+      document.getElementById('reader-controls').classList.add('hidden');
+      document.getElementById('reader-loading').classList.remove('hidden');
     }
-    try {
-      await this._requestPermission();
-      if (!window.Html5Qrcode) throw new Error('Scanner library failed to load. Check internet connection or use manual entry.');
-      const host = document.getElementById(elementId);
-      if (host) host.innerHTML = '';
-      const inst = new Html5Qrcode(elementId, {
-        formatsToSupport: this._formats(mode),
-        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-        verbose: false,
-      });
-      this.instances[key] = inst;
-      const cfg = this._cfg(mode);
-      try {
-        await inst.start({ facingMode: this.facing }, cfg, onCode, () => {});
-      } catch {
-        const alt = this.facing === 'environment' ? 'user' : 'environment';
-        await inst.start({ facingMode: alt }, cfg, onCode, () => {});
-      }
-      if (key === 'main') {
-        document.getElementById('reader-flip-btn').classList.remove('hidden');
-      }
-    } catch (err) {
-      const msg = (err && err.name === 'NotAllowedError')
-        ? 'Camera permission was denied. Allow camera access and tap Retry Camera, or use Type code.'
-        : (err && err.message) || 'Camera unavailable. Use Type code below.';
-      if (key === 'main') {
-        document.getElementById('reader').classList.add('hidden');
+
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      await new Promise(r => setTimeout(r, 150));
+      const msg = 'Mobile browsers block live video on local file:// pages. Tap "Snap Photo to Scan" to use your phone camera directly.';
+      if (isMain) {
+        document.getElementById('reader-loading').classList.add('hidden');
         document.getElementById('reader-error').classList.remove('hidden');
+        document.getElementById('reader-error-title').textContent = 'Live Video Unavailable Here';
         document.getElementById('reader-error-msg').textContent = msg;
+        document.getElementById('reader-retry-btn').classList.add('hidden');
         renderIcons();
       } else {
-        toast(msg, 'error');
+        toast('Live video blocked on local file:// — use Snap photo instead.', 'warn');
       }
+      return;
+    }
+
+    if (!window.Html5Qrcode) {
+      if (isMain) {
+        document.getElementById('reader-loading').classList.add('hidden');
+        document.getElementById('reader-error').classList.remove('hidden');
+        document.getElementById('reader-error-title').textContent = 'Scanner Offline';
+        document.getElementById('reader-error-msg').textContent = 'Scanner library could not load. Connect to the internet once or use Type Code.';
+        renderIcons();
+      } else {
+        toast('Scanner library failed to load.', 'error');
+      }
+      return;
+    }
+
+    const host = document.getElementById(elementId);
+    if (host) host.innerHTML = '';
+    const inst = new Html5Qrcode(elementId, {
+      formatsToSupport: this._formats(mode),
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+      verbose: false,
+    });
+    this.instances[key] = inst;
+    const cfg = this._cfg(mode);
+
+    const tryStart = async (camCfg) => {
+      if (isMain) document.getElementById('reader').classList.remove('hidden');
+      await inst.start(camCfg, cfg, onCode, () => {});
+      const v = host && host.querySelector('video');
+      if (v) { v.setAttribute('playsinline', 'true'); v.setAttribute('muted', 'true'); v.muted = true; }
+    };
+
+    let started = false;
+    let lastErr = null;
+
+    try { await tryStart({ facingMode: this.facing }); started = true; }
+    catch (e1) { lastErr = e1; }
+
+    const isPermDeny = (e) => {
+      const s = String(e || '').toLowerCase();
+      return s.includes('notallowederror') || s.includes('permission');
+    };
+
+    if (!started && !isPermDeny(lastErr)) {
+      try { await tryStart({ facingMode: this.facing === 'environment' ? 'user' : 'environment' }); started = true; }
+      catch (e2) { lastErr = e2; }
+    }
+
+    if (!started && !isPermDeny(lastErr)) {
+      try {
+        const cams = await Html5Qrcode.getCameras();
+        if (cams && cams.length) {
+          const pick = this.facing === 'environment'
+            ? (cams.find(c => /back|rear|environment/i.test(c.label)) || cams[cams.length - 1])
+            : (cams.find(c => /front|user/i.test(c.label)) || cams[0]);
+          await tryStart(pick.id);
+          started = true;
+        }
+      } catch (e3) { lastErr = e3; }
+    }
+
+    if (started) {
+      if (isMain) {
+        document.getElementById('reader-loading').classList.add('hidden');
+        document.getElementById('reader-controls').classList.remove('hidden');
+        renderIcons();
+      }
+      return;
+    }
+
+    await new Promise(r => setTimeout(r, 200));
+    const permBlocked = isPermDeny(lastErr);
+    const title = permBlocked ? 'Camera Access Blocked' : 'Could Not Start Live Camera';
+    const msg = permBlocked
+      ? 'Your browser blocked live camera permission. Allow Camera in browser site settings and reload, OR tap "Snap Photo to Scan" right now.'
+      : 'Could not open live video. Tap Retry or use "Snap Photo to Scan" below.';
+    if (isMain) {
+      document.getElementById('reader-loading').classList.add('hidden');
+      document.getElementById('reader').classList.add('hidden');
+      document.getElementById('reader-error').classList.remove('hidden');
+      document.getElementById('reader-error-title').textContent = title;
+      document.getElementById('reader-error-msg').textContent = msg;
+      document.getElementById('reader-retry-btn').classList.remove('hidden');
+      renderIcons();
+    } else {
+      toast(title + ' — try Snap photo.', 'error');
     }
   },
   async stop(which = 'all') {
@@ -699,12 +825,62 @@ const app = {
     renderIcons();
   },
 
+  _photoTarget: 'main',
+  triggerPhotoScan(target) {
+    app._photoTarget = target || 'main';
+    const inp = document.getElementById('photo-scan-input');
+    if (inp) inp.click();
+  },
+  async handlePhotoFile(ev) {
+    const file = ev.target && ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    const target = app._photoTarget || 'main';
+    const mode = (target === 'admin_badge' || (target === 'main' && app.scanPhase === 'co_badge')) ? 'barcode' : 'qr';
+    const fb = document.getElementById('photo-feedback');
+    if (target === 'main' && fb) {
+      fb.textContent = 'Reading code from photo…';
+      fb.classList.remove('hidden');
+    } else {
+      toast('Reading code from photo…', 'warn');
+    }
+    const code = await cam.decodePhoto(file, mode);
+    if (fb) fb.classList.add('hidden');
+    if (!code) {
+      const errMsg = mode === 'barcode'
+        ? 'No barcode detected in photo. Hold closer and horizontal, then snap again.'
+        : 'No QR code detected in photo. Center the sticker clearly and snap again.';
+      if (target === 'main' && fb) {
+        fb.textContent = errMsg;
+        fb.classList.remove('hidden');
+      } else {
+        toast(errMsg, 'error');
+      }
+      return;
+    }
+    if (target === 'admin_qr') {
+      document.getElementById('add-qr').value = code;
+      toast('QR captured: ' + code);
+    } else if (target === 'admin_badge') {
+      document.getElementById('assoc-badge').value = code;
+      const known = dbAssoc.findByCode(code);
+      toast(known ? 'Badge already registered to ' + known.name : 'Badge captured: ' + code, known ? 'warn' : 'success');
+    } else {
+      app._scanLock = false;
+      app._onScan(code);
+    }
+  },
   retryMainCamera() {
     if (cam.lastMainCb) cam.start('main', 'reader', cam.lastMainMode, cam.lastMainCb);
   },
   flipMainCamera() {
     cam.facing = cam.facing === 'environment' ? 'user' : 'environment';
     if (cam.lastMainCb) cam.start('main', 'reader', cam.lastMainMode, cam.lastMainCb);
+  },
+  openMainManualInput() {
+    const f = document.getElementById('main-manual-form');
+    f.classList.remove('hidden');
+    document.getElementById('main-manual-input').focus();
   },
   toggleMainManualInput() {
     const f = document.getElementById('main-manual-form');
